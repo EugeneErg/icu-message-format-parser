@@ -41,7 +41,8 @@ final readonly class Renderer
             $selector = $this->selectors[(string) $node->dimension];
             $options = [];
 
-            foreach (array_keys($selector->getOptions()) as $key) {
+            // in the order of the selector; one in another branch of the message may have options of its own
+            foreach (array_keys($selector->getOptions() + $node->options) as $key) {
                 if (isset($node->options[$key])) {
                     $options[$key] = $this->render($node->options[$key]);
                 }

@@ -16,11 +16,14 @@ use EugeneErg\ICUMessageFormatParser\Exceptions\InvalidMessageException;
 final readonly class VariatorLeaves
 {
     /**
-     * @return list<array{key: string, path: array<string, string>}> path: dimension => option
+     * @return list<array{key: string, path: array<string, string>, options: array<string, list<string>>}>
+     *                                                                                                     path: dimension => option;
+     *                                                                                                     options: dimension => all
+     *                                                                                                     that the selector there has
      */
     public function collect(Cases $cases): array
     {
-        return $this->walk($cases->variator->types, []);
+        return $this->walk($cases->variator->types, [], []);
     }
 
     /**
@@ -46,19 +49,22 @@ final readonly class VariatorLeaves
     /**
      * @param array<ICUTypeInterface> $types
      * @param array<string, string> $path
+     * @param array<string, list<string>> $options
      *
-     * @return list<array{key: string, path: array<string, string>}>
+     * @return list<array{key: string, path: array<string, string>, options: array<string, list<string>>}>
      */
-    private function walk(array $types, array $path): array
+    private function walk(array $types, array $path, array $options): array
     {
         $result = [];
 
         foreach ($types as $type) {
             if ($type instanceof Pattern) {
-                $result[] = ['key' => $type->value, 'path' => $path];
+                $result[] = ['key' => $type->value, 'path' => $path, 'options' => $options];
             } elseif ($type instanceof AbstractSelect) {
+                $own = $options + [$type->getDimension() => array_map('strval', array_keys($type->getOptions()))];
+
                 foreach ($type->getOptions() as $option => $sub) {
-                    array_push($result, ...$this->walk($sub->types, $path + [$type->getDimension() => $option]));
+                    array_push($result, ...$this->walk($sub->types, $path + [$type->getDimension() => (string) $option], $own));
                 }
             }
         }
