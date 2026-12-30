@@ -1144,6 +1144,8 @@ composer coverage   # phpunit with a text coverage report (needs pcov or xdebug)
 
 What the rows promise, and how to report a vulnerability: the [support policy](https://github.com/EugeneErg/.github/blob/main/SUPPORT.md) and the [security policy](https://github.com/EugeneErg/.github/blob/main/SECURITY.md).
 
+What changed in each version: [releases](https://github.com/EugeneErg/icu-message-format-parser/releases).
+
 ## License
 
 MIT © Eugene Erg
