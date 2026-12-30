@@ -66,6 +66,20 @@ final class MessageCorpus
 
         yield 'nested plurals' => ['{a, plural, one {{b, plural, one {# b} other {# bs}}} other {{b, plural, one {# b} other {# bs}} and more}}'];
 
+        yield 'select in one branch, another select after' => ['{n, plural, one {{h, select, x {X} other {O}}.} other {A}} {g, select, x {G} other {H}}'];
+
+        yield 'other options in another branch' => ['{g, select, a {{n, plural, two {T} other {O}}} other {{n, plural, one {U} other {V}}}}'];
+
+        yield 'with an offset and without' => ['{n, plural, offset:1 =0 {no} one {{g} and # other} other {{g} and # others}} {n, plural, one {# like} other {# likes}}'];
+
+        yield 'exact number and its category' => ['{n, plural, =1 {A} other {B}} {n, plural, one {x} other {y}}'];
+
+        yield 'plural in a plural over the same number' => ['{n, plural, =1 {{n, plural, one {a} other {b}}} other {{n, plural, offset:1 one {# c} other {# d}}}}'];
+
+        yield 'numeric options' => ['{a, select, 1 {X} 2 {O} other {O}} {b, select, 1 {Y} other {P}}'];
+
+        yield 'exact number like other, not like one' => ['{n, plural, =1 {items} one {item} other {items}}'];
+
         yield 'empty branch' => ['You have {new, select, yes {new } other {}}messages'];
     }
 }

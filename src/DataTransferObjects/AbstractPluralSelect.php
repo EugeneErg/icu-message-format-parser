@@ -127,6 +127,11 @@ abstract readonly class AbstractPluralSelect extends AbstractSelect
         );
     }
 
+    public function getChoiceName(): string
+    {
+        return Choice::name($this->value, $this->offset);
+    }
+
     public function withOptions(array $options): static
     {
         return static::fromOptions($this->value, $options, $this->offset);
@@ -221,17 +226,30 @@ abstract readonly class AbstractPluralSelect extends AbstractSelect
                 }
             } elseif ($type instanceof AbstractSelect) {
                 // deeper `#` is literal, so the number has to be referenced explicitly
-                $result[] = $type->mapOptions(fn (Types $types): Types => $types->mapDeep(
-                    fn (ICUTypeInterface $t): ICUTypeInterface => $t instanceof Variable && $t->value === $this->value
-                        ? Number::create($this->value)
-                        : $t,
-                ));
+                $result[] = $this->withoutHash($type);
             } else {
                 $result[] = $type;
             }
         }
 
-        return new Types($result);
+        return (new Types($result))->normalize(); // '#' and '#' side by side would read as '#''#'
+    }
+
+    /**
+     * The nested selector with the number of this plural written out. A plural over the same argument has a `#` of
+     * its own, which stays.
+     */
+    private function withoutHash(AbstractSelect $nested): AbstractSelect
+    {
+        if ($nested instanceof self && $nested->value === $this->value) {
+            return $nested;
+        }
+
+        return $nested->mapOptions(fn (Types $types): Types => $types->map(fn (ICUTypeInterface $type): ICUTypeInterface => match (true) {
+            $type instanceof Variable && $type->value === $this->value => Number::create($this->value),
+            $type instanceof AbstractSelect => $this->withoutHash($type),
+            default => $type,
+        }));
     }
 
     /**

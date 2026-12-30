@@ -79,7 +79,7 @@ final class VariatorBuilderTest extends TestCase
                 ['key' => '1', 'path' => ['select|a' => 'other', 'select|b' => 'y']],
                 ['key' => '2', 'path' => ['select|a' => 'other', 'select|b' => 'other']],
             ],
-            (new VariatorLeaves())->collect($cases),
+            array_map(static fn (array $leaf): array => ['key' => $leaf['key'], 'path' => $leaf['path']], (new VariatorLeaves())->collect($cases)),
         );
     }
 

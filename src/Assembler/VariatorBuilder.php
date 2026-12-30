@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace EugeneErg\ICUMessageFormatParser\Assembler;
 
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\AbstractSelect;
+use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Choice;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Pattern;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Types;
 use EugeneErg\ICUMessageFormatParser\Exceptions\InvalidMessageException;
 
 use function array_key_exists;
+use function count;
 use function is_string;
 
 /**
@@ -23,6 +25,50 @@ final readonly class VariatorBuilder
      */
     public function __construct(private array $classes = [])
     {
+    }
+
+    /**
+     * The selector to ask first: one that every variant chooses by, or the variants of the branches without it would be
+     * lost; and one that has the same options for all of them, when there is one.
+     *
+     * @param array<string, array<string, array<string, string|string[]|null>>> $cases
+     *
+     * @return array{string, string}|null
+     */
+    private static function first(array $cases): array|null
+    {
+        $shared = null;
+
+        foreach ($cases === [] ? [] : $cases[array_key_first($cases)] as $class => $names) {
+            foreach (array_keys($names) as $name) {
+                $choices = array_filter($cases, static fn (array $classes): bool => array_key_exists($name, $classes[$class] ?? []));
+
+                if (count($choices) !== count($cases)) {
+                    continue;
+                }
+
+                $dimension = [$class, $name];
+                $shared ??= $dimension;
+                $choices = array_map(static fn (array $classes): array|string|null => $classes[$class][$name] ?? null, $choices);
+                $options = self::options($choices);
+
+                if (array_filter($choices, static fn (array|string|null $choice): bool => !is_string($choice) && array_diff($options, $choice ?? []) !== []) === []) {
+                    return $dimension;
+                }
+            }
+        }
+
+        return $shared;
+    }
+
+    /**
+     * @param array<string, string|string[]|null> $choices
+     *
+     * @return list<string>
+     */
+    private static function options(array $choices): array
+    {
+        return array_values(array_unique(array_filter($choices, is_string(...))));
     }
 
     /**
@@ -40,21 +86,18 @@ final readonly class VariatorBuilder
      */
     private function node(array $cases, array $prototypes): AbstractSelect|Pattern
     {
-        foreach ($cases as $classes) {
-            foreach ($classes as $class => $names) {
-                foreach (array_keys($names) as $name) {
-                    $choices = [];
+        $dimension = self::first($cases);
 
-                    foreach ($cases as $key => $allClasses) {
-                        if (isset($allClasses[$class]) && array_key_exists($name, $allClasses[$class])) {
-                            $choices[$key] = $allClasses[$class][$name];
-                            unset($cases[$key][$class][$name]);
-                        }
-                    }
+        if ($dimension !== null) {
+            [$class, $name] = $dimension;
+            $choices = [];
 
-                    return $this->select($class, $name, $choices, $cases, $prototypes);
-                }
+            foreach ($cases as $key => $classes) {
+                $choices[$key] = $classes[$class][$name];
+                unset($cases[$key][$class][$name]);
             }
+
+            return $this->select($class, $name, $choices, $cases, $prototypes);
         }
 
         return new Pattern((string) array_key_first($cases));
@@ -70,6 +113,13 @@ final readonly class VariatorBuilder
         $grouped = [];
 
         foreach ($choices as $key => $choice) {
+            // what is `other` in a branch without an option is that option's too
+            foreach (is_string($choice) ? [] : self::options($choices) as $option) {
+                if (Choice::merge($class, $name, $option, $choice) !== false) {
+                    $grouped[$option][$key] = $cases[$key];
+                }
+            }
+
             $grouped[is_string($choice) ? $choice : AbstractSelect::OTHER][$key] = $cases[$key];
         }
 

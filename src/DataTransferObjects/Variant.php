@@ -9,7 +9,6 @@ use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeMergeI
 use function array_key_exists;
 use function count;
 use function in_array;
-use function is_string;
 
 final readonly class Variant
 {
@@ -17,35 +16,27 @@ final readonly class Variant
 
     /**
      * @param array<string, array<string, string|string[]|null>> $cases
+     * @param array<string, array<string, list<string>>> $excluded exact numbers that the category in $cases is not for:
+     *                                                             "=1" when the plural has it besides `one`
      */
     public function __construct(
         Types|null $types = null,
         public array $cases = [],
+        public array $excluded = [],
     ) {
         $this->types = $types ?? new Types();
     }
 
     /**
-     * @param string|string[]|null $left
-     * @param string|string[]|null $right
+     * The variant of an option whose plural has options for these numbers besides it; null when it is for one of them.
      *
-     * @return false|string|string[]
+     * @param list<string> $numbers
+     *
+     * @internal
      */
-    private static function mergeChoice(array|string|null $left, array|string|null $right): array|false|string
+    public function excluding(string $type, string $name, array $numbers): self|null
     {
-        if (is_string($left) && is_string($right)) {
-            return $left === $right ? $left : false;
-        }
-
-        if (is_string($left) || is_string($right)) {
-            /** @var string $chosen */
-            $chosen = is_string($left) ? $left : $right;
-            $excluded = is_string($left) ? $right : $left;
-
-            return in_array($chosen, $excluded ?? [], true) ? false : $chosen;
-        }
-
-        return array_values(array_unique([...$left ?? [], ...$right ?? []]));
+        return $numbers === [] ? $this : $this->merge(new self(excluded: [$type => [$name => $numbers]]));
     }
 
     public function merge(self $variant): self|null
@@ -56,6 +47,22 @@ final readonly class Variant
             return null;
         }
 
+        $excluded = $this->excluded;
+
+        foreach ($variant->excluded as $type => $names) {
+            foreach ($names as $name => $numbers) {
+                $excluded[$type][$name] = [...$excluded[$type][$name] ?? [], ...$numbers];
+            }
+        }
+
+        foreach ($excluded as $type => $names) {
+            foreach ($names as $name => $numbers) {
+                if (in_array($cases[$type][$name] ?? null, $numbers, true)) {
+                    return null;
+                }
+            }
+        }
+
         $left = $this->types->types;
         $right = $variant->types->types;
 
@@ -63,6 +70,7 @@ final readonly class Variant
             return new self(
                 types: new Types(array_merge($left, $right)),
                 cases: $cases,
+                excluded: $excluded,
             );
         }
 
@@ -75,6 +83,7 @@ final readonly class Variant
         return new self(
             types: new Types(array_merge($left, $merge, $right)),
             cases: $cases,
+            excluded: $excluded,
         );
     }
 
@@ -98,7 +107,7 @@ final readonly class Variant
                     continue;
                 }
 
-                $merged = self::mergeChoice($value, $cases[$class][$name]);
+                $merged = Choice::merge($class, $name, $value, $cases[$class][$name]);
 
                 if ($merged === false) {
                     return null;

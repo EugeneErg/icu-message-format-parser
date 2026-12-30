@@ -6,12 +6,14 @@ namespace EugeneErg\ICUMessageFormatParser\Assembler\Minimal;
 
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\AbstractPluralSelect;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\AbstractSelect;
+use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Choice;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeInterface;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Number;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Variable;
 
 use function array_slice;
 use function count;
+use function in_array;
 
 use const PHP_INT_MAX;
 
@@ -42,14 +44,14 @@ final class Factorizer
     private array $memo = [];
 
     /**
-     * @var array<string, string> dimension => variable of plural/selectordinal dimensions
+     * @var array<string, string> dimension => number shown by `#` of plural/selectordinal dimensions
      */
     private readonly array $pluralDimensions;
 
     /**
-     * @var array<string, true> variables of plural/selectordinal dimensions
+     * @var array<string, true> numbers shown by `#` of plural/selectordinal dimensions
      */
-    private readonly array $pluralVariables;
+    private readonly array $pluralNumbers;
 
     /**
      * @param array<string, AbstractSelect> $selectors
@@ -63,16 +65,16 @@ final class Factorizer
 
         foreach ($selectors as $dimension => $selector) {
             if ($selector instanceof AbstractPluralSelect) {
-                $dimensions[$dimension] = $selector->value;
+                $dimensions[$dimension] = $selector->getChoiceName();
             }
         }
 
         $this->pluralDimensions = $dimensions;
-        $this->pluralVariables = array_fill_keys($dimensions, true);
+        $this->pluralNumbers = array_fill_keys($dimensions, true);
     }
 
     /**
-     * Variable shown by `#` of a plural: the variable itself, or the
+     * Number shown by `#` of a plural, as the choice name of the plural: the variable itself, or the
      * `{n, plural, offset:N other {#}}` stand-in used when the plural has an offset.
      */
     private static function pluralNumberOf(ICUTypeInterface $token): string|null
@@ -81,7 +83,7 @@ final class Factorizer
             return $token->value;
         }
 
-        return $token instanceof AbstractPluralSelect && $token->isOffsetNumberOf($token) ? $token->value : null;
+        return $token instanceof AbstractPluralSelect && $token->isOffsetNumberOf($token) ? $token->getChoiceName() : null;
     }
 
     /**
@@ -242,7 +244,7 @@ final class Factorizer
     {
         $rest = [];
         $seen = [];
-        $pluralVariable = $this->pluralDimensions[$dimension] ?? null;
+        $pluralNumber = $this->pluralDimensions[$dimension] ?? null;
 
         foreach ($groups as $option => $groupRows) {
             $cut = $lengths[$option] - $shared;
@@ -252,7 +254,7 @@ final class Factorizer
                     ? array_slice($row->tokens, $cut)
                     : array_slice($row->tokens, 0, count($row->tokens) - $cut);
 
-                if ($pluralVariable !== null && $this->containsPluralNumber($tokens, $pluralVariable)) {
+                if ($pluralNumber !== null && $this->containsPluralNumber($tokens, $pluralNumber)) {
                     return null; // `#` would leave its plural
                 }
 
@@ -312,7 +314,7 @@ final class Factorizer
     }
 
     /**
-     * @param array<string, list<Node>> $options
+     * @param array<array-key, list<Node>> $options numeric names are int keys
      */
     private function selectNode(string $dimension, array $options): Node
     {
@@ -323,15 +325,45 @@ final class Factorizer
 
         $other = Node::signature($options[AbstractSelect::OTHER] ?? []);
 
+        $exact = [];
+
         foreach ($options as $option => $nodes) {
-            if ($option !== AbstractSelect::OTHER && Node::signature($nodes) === $other) {
+            if (str_starts_with((string) $option, '=')) {
+                $exact[] = (string) $option;
+            } elseif ($option !== AbstractSelect::OTHER && Node::signature($nodes) === $other) {
                 unset($options[$option]);
             }
         }
 
         $options[AbstractSelect::OTHER] ??= [];
 
+        // an exact number left out is shown as its category, which may be another than `other`
+        foreach ($exact as $option) {
+            $shown = $this->shownFor($dimension, $option, array_values(array_diff(array_map('strval', array_keys($options)), $exact)));
+
+            if ($shown !== null && Node::signature($options[$option]) === Node::signature($options[$shown])) {
+                unset($options[$option]);
+            }
+        }
+
         return Node::select($dimension, $options);
+    }
+
+    /**
+     * The option among $categories a number is shown by, or null when it depends on the language.
+     *
+     * @param list<string> $categories
+     */
+    private function shownFor(string $dimension, string $number, array $categories): string|null
+    {
+        [$type, $name] = explode('|', $dimension, 2);
+        $category = Choice::category($type, $name, $number);
+
+        return match (true) {
+            count($categories) === 1 => AbstractSelect::OTHER,
+            $category === null => null,
+            default => in_array($category, $categories, true) ? $category : null,
+        };
     }
 
     /**
@@ -422,7 +454,7 @@ final class Factorizer
 
             $number = self::pluralNumberOf($token);
 
-            if ($number !== null && isset($this->pluralVariables[$number])) {
+            if ($number !== null && isset($this->pluralNumbers[$number])) {
                 return $i; // keep `#` inside its plural
             }
 
@@ -449,10 +481,10 @@ final class Factorizer
     /**
      * @param array<ICUTypeInterface> $tokens
      */
-    private function containsPluralNumber(array $tokens, string $variable): bool
+    private function containsPluralNumber(array $tokens, string $number): bool
     {
         foreach ($tokens as $token) {
-            if (self::pluralNumberOf($token) === $variable) {
+            if (self::pluralNumberOf($token) === $number) {
                 return true;
             }
         }

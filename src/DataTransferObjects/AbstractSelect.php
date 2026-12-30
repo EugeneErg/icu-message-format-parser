@@ -7,6 +7,9 @@ namespace EugeneErg\ICUMessageFormatParser\DataTransferObjects;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeInterface;
 use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeVariableInterface;
 
+use function array_key_exists;
+use function is_string;
+
 /**
  * Common base of select, plural and selectordinal arguments.
  */
@@ -39,11 +42,19 @@ abstract readonly class AbstractSelect implements ICUTypeInterface, ICUTypeVaria
     }
 
     /**
-     * Key that identifies the selector dimension (type + variable).
+     * What the options are chosen by: selectors of one type and one choice name always choose alike.
+     */
+    public function getChoiceName(): string
+    {
+        return $this->value;
+    }
+
+    /**
+     * Key that identifies the selector dimension (type + choice name).
      */
     public function getDimension(): string
     {
-        return static::getName() . '|' . $this->value;
+        return static::getName() . '|' . $this->getChoiceName();
     }
 
     /**
@@ -100,17 +111,26 @@ abstract readonly class AbstractSelect implements ICUTypeInterface, ICUTypeVaria
             return $other->getAllVariants($cases);
         }
 
-        foreach ($options as $name => $option) {
-            $subCases = $cases;
-            $subCases[static::getName()][$this->value] = (string) $name;
-            $result[] = $option->getAllVariants($subCases);
-        }
-
         // `other` means "none of the explicit options": keeping the list lets two
         // selectors over the same variable be combined consistently.
-        $subCases = $cases;
-        $subCases[static::getName()][$this->value] = array_map('strval', array_keys($options));
-        $result[] = $other->getAllVariants($subCases);
+        $choices = [...array_map(static fn (int|string $name): array => [(string) $name, $options[$name]], array_keys($options)), [array_map('strval', array_keys($options)), $other]];
+
+        foreach ($choices as [$choice, $option]) {
+            // a selector inside an option of one over the same variable: what contradicts it is never shown
+            $under = array_key_exists($this->getChoiceName(), $cases[static::getName()] ?? [])
+                ? Choice::merge(static::getName(), $this->getChoiceName(), $cases[static::getName()][$this->getChoiceName()], $choice)
+                : $choice;
+
+            if ($under !== false) {
+                $subCases = $cases;
+                $subCases[static::getName()][$this->getChoiceName()] = $under;
+                $numbers = is_string($choice) ? Choice::numbers(static::getName(), $this->getChoiceName(), $choice, array_map('strval', array_keys($options))) : [];
+                $result[] = array_filter(array_map(
+                    fn (Variant $variant): Variant|null => $variant->excluding(static::getName(), $this->getChoiceName(), $numbers),
+                    $option->getAllVariants($subCases),
+                ));
+            }
+        }
 
         return array_merge(...$result);
     }

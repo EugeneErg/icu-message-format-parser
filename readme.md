@@ -524,6 +524,8 @@ The library follows ICU4C / php-intl:
   echo $types->getAllVariants()[1]->types; // you and {guests, plural, offset:1 other {#}} others
   ```
 
+  A plural with an offset chooses by another number, so `Variant::$cases` and `getDimension()` name it `guests offset:1`.
+
 When building programmatically, an unquoted `#` in a `Pattern` passed to `Plural::create()` is the number,
 exactly as in parsed messages.
 

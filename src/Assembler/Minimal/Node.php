@@ -14,7 +14,7 @@ use EugeneErg\ICUMessageFormatParser\DataTransferObjects\Contracts\ICUTypeInterf
 final readonly class Node
 {
     /**
-     * @param array<string, list<self>> $options
+     * @param array<array-key, list<self>> $options by name, a numeric one is an int key
      */
     private function __construct(
         public ICUTypeInterface|null $token,
@@ -29,7 +29,7 @@ final readonly class Node
     }
 
     /**
-     * @param array<string, list<self>> $options
+     * @param array<array-key, list<self>> $options
      */
     public static function select(string $dimension, array $options): self
     {
